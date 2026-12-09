@@ -30,11 +30,6 @@
     <p id="error" class="error" role="alert"></p>
   </main>
   <script>
-    // Patient standalone against the SMART Health IT R4 sandbox.
-    // The sandbox reads the "/sim/..." segment and shows a patient login
-    // because the launch type is patient-standalone (the 3 below).
-    // A different iss on the query string wins, so the SMART Launcher can
-    // still start this same page.
     var launchOptions = [
       3, "", "", "AUTO",
       0, 0, 0,
@@ -42,4 +37,19 @@
       0, 1, ""
     ];
 
-    var sandboxIss =
+    var sandboxIss = "https://launch.smarthealthit.org/v/r4/sim/"
+      + btoa(JSON.stringify(launchOptions)).replace(/=+$/g, "").replace(/\+/g, "-").replace(/\//g, "_")
+      + "/fhir";
+
+    FHIR.oauth2.authorize({
+      clientId: "my_web_app",
+      scope: "launch/patient openid fhirUser patient/Patient.read patient/MedicationRequest.read",
+      redirectUri: "index.html",
+      iss: sandboxIss
+    }).catch(function (error) {
+      document.querySelector("h1").textContent = "Could not start sign-in";
+      document.getElementById("error").textContent = error.message || String(error);
+    });
+  </script>
+</body>
+</html>
