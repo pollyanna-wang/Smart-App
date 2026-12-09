@@ -15,7 +15,7 @@
       font-size: 1rem;
     }
     main {
-      max-width: 42rem;
+      max-width: 46rem;
       margin: 0 auto;
     }
     h1 {
@@ -28,19 +28,30 @@
       padding-bottom: 0.35rem;
       border-bottom: 1px solid #d1d5db;
     }
-    .results-table {
+    dl {
+      margin: 0;
+    }
+    dt {
+      margin-top: 0.85rem;
+      font-weight: 600;
+      color: #374151;
+    }
+    dd {
+      margin: 0.15rem 0 0;
+    }
+    .meds-table {
       width: 100%;
       border-collapse: collapse;
       margin-top: 0.75rem;
     }
-    .results-table th,
-    .results-table td {
+    .meds-table th,
+    .meds-table td {
       text-align: left;
       padding: 0.65rem 0.5rem;
       border-bottom: 1px solid #e5e7eb;
       vertical-align: top;
     }
-    .results-table th {
+    .meds-table th {
       font-weight: 600;
       color: #374151;
     }
@@ -59,25 +70,24 @@
     .sign-out-wrap {
       margin-top: 2rem;
     }
-    @media (max-width: 520px) {
+    @media (max-width: 600px) {
       body {
         margin: 1.25rem 0.85rem;
       }
-      .results-table thead {
+      .meds-table thead {
         display: none;
       }
-      .results-table tr {
+      .meds-table tr {
         display: block;
         padding: 0.5rem 0;
         border-bottom: 1px solid #e5e7eb;
       }
-      .results-table td,
-      .results-table th[scope="row"] {
+      .meds-table td {
         display: block;
         border-bottom: 0;
         padding: 0.2rem 0;
       }
-      .results-table td[data-label]::before {
+      .meds-table td[data-label]::before {
         content: attr(data-label) ": ";
         font-weight: 600;
         color: #374151;
@@ -100,20 +110,34 @@
     </section>
 
     <section id="record" hidden>
+      <h2>Patient details</h2>
+      <dl>
+        <dt>Name</dt>
+        <dd id="name"></dd>
+        <dt>Gender</dt>
+        <dd id="gender"></dd>
+        <dt>Birth date</dt>
+        <dd id="birth-date"></dd>
+        <dt>Age</dt>
+        <dd id="age"></dd>
+      </dl>
+
       <h2>Medications</h2>
-      <p id="med-error" class="error" role="alert" hidden></p>
-      <p id="med-empty" class="notice" hidden>No medications are recorded for this patient.</p>
-      <table id="med-table" class="results-table" aria-label="Medications" hidden>
+      <p id="meds-error" class="error" role="alert" hidden></p>
+      <p id="meds-empty" class="notice" hidden>No medications recorded for this patient.</p>
+
+      <table id="meds-table" class="meds-table" aria-label="Medications" hidden>
         <thead>
           <tr>
             <th scope="col">Medication</th>
-            <th scope="col">Instructions</th>
             <th scope="col">Status</th>
-            <th scope="col">Prescribed</th>
+            <th scope="col">Instructions</th>
+            <th scope="col">Authored date</th>
           </tr>
         </thead>
-        <tbody id="med-body"></tbody>
+        <tbody id="meds-body"></tbody>
       </table>
+
       <p class="sign-out-wrap"><a href="./" id="sign-out">Sign out</a></p>
     </section>
 
@@ -124,8 +148,6 @@
     var params = new URLSearchParams(location.search);
     var cameBackFromAuth = params.has("code") || params.has("error") || params.has("state");
 
-    // ready() finishes the redirect: it trades the code for a token and
-    // restores that session on later visits. It rejects when nobody is signed in.
     if (cameBackFromAuth) {
       document.getElementById("signed-out").hidden = true;
       document.getElementById("loading").hidden = false;
@@ -135,8 +157,11 @@
       .then(function (client) {
         document.getElementById("signed-out").hidden = true;
         document.getElementById("loading").hidden = false;
-        document.getElementById("record").hidden = false;
-        return loadMedications(client);
+
+        return client.patient.read().then(function (patient) {
+          showPatient(patient);
+          return loadMedications(client);
+        });
       })
       .catch(function (error) {
         if (cameBackFromAuth) {
@@ -153,25 +178,55 @@
       location.href = "./";
     });
 
+    function showPatient(patient) {
+      document.getElementById("signed-out").hidden = true;
+      document.getElementById("record").hidden = false;
+      document.getElementById("name").textContent = formatName(patient);
+      document.getElementById("gender").textContent = patient.gender || "Not recorded";
+      document.getElementById("birth-date").textContent = patient.birthDate || "Not recorded";
+      document.getElementById("age").textContent = formatAge(patient.birthDate);
+    }
+
     function showError(error) {
       var node = document.getElementById("error");
       node.hidden = false;
       node.textContent = error && error.message ? error.message : String(error);
     }
 
-    function showMedicationError(message) {
-      var node = document.getElementById("med-error");
-      node.textContent = message;
-      node.hidden = false;
+    function formatName(patient) {
+      var names = Array.isArray(patient.name) ? patient.name : [];
+      var name = names.filter(function (item) { return item && item.use === "official"; })[0] || names[0];
+      if (!name) {
+        return "Name not recorded";
+      }
+      if (name.text) {
+        return name.text;
+      }
+      var given = Array.isArray(name.given) ? name.given.join(" ") : "";
+      var family = name.family || "";
+      return (given + " " + family).trim() || "Name not recorded";
     }
 
-    // Requests the signed-in patient's MedicationRequest resources, and asks the
-    // server to include any Medication resources they reference.
+    function formatAge(birthDate) {
+      if (!birthDate) {
+        return "Not recorded";
+      }
+      var parts = birthDate.split("-");
+      var year = Number(parts[0]);
+      var month = Number(parts[1] || 1) - 1;
+      var day = Number(parts[2] || 1);
+      var today = new Date();
+      var age = today.getFullYear() - year;
+      if (today.getMonth() < month || (today.getMonth() === month && today.getDate() < day)) {
+        age -= 1;
+      }
+      return age + " years";
+    }
+
     function loadMedications(client) {
       var patientId = client.patient && client.patient.id;
-
       if (!patientId) {
-        showMedicationError("Could not find the signed-in patient ID to load medications.");
+        showMedicationsError("Could not find the signed-in patient ID to load medications.");
         return Promise.resolve();
       }
 
@@ -185,110 +240,137 @@
             .map(function (entry) { return entry && entry.resource; })
             .filter(Boolean);
 
-          var requests = resources.filter(function (r) { return r.resourceType === "MedicationRequest"; });
-          var medicationsById = {};
-          resources.forEach(function (r) {
-            if (r.resourceType === "Medication" && r.id) {
-              medicationsById[r.id] = r;
+          var medById = {};
+          resources.forEach(function (res) {
+            if (res.resourceType === "Medication" && res.id) {
+              medById[res.id] = res;
             }
           });
 
-          renderMedications(requests, medicationsById);
+          var requests = resources.filter(function (res) {
+            return res.resourceType === "MedicationRequest";
+          });
+
+          renderMedications(requests, medById);
         })
         .catch(function () {
-          showMedicationError("Unable to load medications right now.");
+          showMedicationsError("Unable to load medications right now. Patient details above are still shown.");
         });
     }
 
-    // Pulls a readable medication name from a CodeableConcept.
-    function conceptText(concept) {
+    function showMedicationsError(message) {
+      var errEl = document.getElementById("meds-error");
+      errEl.textContent = message;
+      errEl.hidden = false;
+    }
+
+    function renderMedications(requests, medById) {
+      var tbody = document.getElementById("meds-body");
+      var table = document.getElementById("meds-table");
+      var emptyNotice = document.getElementById("meds-empty");
+
+      tbody.innerHTML = "";
+
+      if (!requests.length) {
+        table.hidden = true;
+        emptyNotice.hidden = false;
+        return;
+      }
+
+      emptyNotice.hidden = true;
+      table.hidden = false;
+
+      requests.forEach(function (req) {
+        var tr = document.createElement("tr");
+
+        var nameTd = document.createElement("td");
+        nameTd.setAttribute("data-label", "Medication");
+        nameTd.textContent = extractMedicationName(req, medById);
+
+        var statusTd = document.createElement("td");
+        statusTd.setAttribute("data-label", "Status");
+        statusTd.textContent = req.status || "Not recorded";
+
+        var dosageTd = document.createElement("td");
+        dosageTd.setAttribute("data-label", "Instructions");
+        dosageTd.textContent = extractDosageText(req);
+
+        var dateTd = document.createElement("td");
+        dateTd.setAttribute("data-label", "Authored date");
+        dateTd.textContent = req.authoredOn ? formatDate(req.authoredOn) : "—";
+
+        tr.appendChild(nameTd);
+        tr.appendChild(statusTd);
+        tr.appendChild(dosageTd);
+        tr.appendChild(dateTd);
+        tbody.appendChild(tr);
+      });
+    }
+
+    function extractMedicationName(req, medById) {
+      if (req.medicationCodeableConcept) {
+        var conceptText = codeableConceptLabel(req.medicationCodeableConcept);
+        if (conceptText) {
+          return conceptText;
+        }
+      }
+
+      if (req.medicationReference && req.medicationReference.display) {
+        return req.medicationReference.display;
+      }
+
+      if (req.medicationReference && req.medicationReference.reference) {
+        var refParts = req.medicationReference.reference.split("/");
+        var medId = refParts[refParts.length - 1];
+        var medRes = medById[medId];
+        if (medRes && medRes.code) {
+          var medLabel = codeableConceptLabel(medRes.code);
+          if (medLabel) {
+            return medLabel;
+          }
+        }
+      }
+
+      return "Unnamed medication";
+    }
+
+    function codeableConceptLabel(concept) {
       if (!concept) {
         return "";
       }
       if (concept.text) {
         return concept.text;
       }
-      var codings = Array.isArray(concept.coding) ? concept.coding : [];
-      for (var i = 0; i < codings.length; i++) {
-        if (codings[i] && (codings[i].display || codings[i].code)) {
-          return codings[i].display || codings[i].code;
+      if (Array.isArray(concept.coding)) {
+        for (var i = 0; i < concept.coding.length; i += 1) {
+          if (concept.coding[i] && concept.coding[i].display) {
+            return concept.coding[i].display;
+          }
         }
       }
       return "";
     }
 
-    // The drug is either inline (medicationCodeableConcept) or a reference
-    // to a Medication resource that came back through _include.
-    function getMedicationName(request, medicationsById) {
-      var inline = conceptText(request.medicationCodeableConcept);
-      if (inline) {
-        return inline;
+    function extractDosageText(req) {
+      if (!Array.isArray(req.dosageInstruction) || !req.dosageInstruction.length) {
+        return "Not recorded";
       }
-      var ref = request.medicationReference;
-      if (ref) {
-        var id = ref.reference ? ref.reference.split("/").pop() : "";
-        var med = id && medicationsById[id];
-        var fromMed = med && conceptText(med.code);
-        return fromMed || ref.display || "Medication name not recorded";
-      }
-      return "Medication name not recorded";
-    }
-
-    function getInstructions(request) {
-      var list = Array.isArray(request.dosageInstruction) ? request.dosageInstruction : [];
-      var texts = list
-        .map(function (d) { return d && d.text; })
+      var texts = req.dosageInstruction
+        .map(function (item) { return item && item.text; })
         .filter(Boolean);
       return texts.length ? texts.join("; ") : "Not recorded";
     }
 
     function formatDate(rawDate) {
-      if (!rawDate) {
-        return "—";
-      }
-      var d = new Date(rawDate);
-      if (isNaN(d.getTime())) {
+      var dateObj = new Date(rawDate);
+      if (isNaN(dateObj.getTime())) {
         return rawDate;
       }
-      return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
-    }
-
-    function capitalize(text) {
-      return text ? text.charAt(0).toUpperCase() + text.slice(1).replace(/-/g, " ") : "Not recorded";
-    }
-
-    function addCell(row, text, label, isHeader) {
-      var cell = document.createElement(isHeader ? "th" : "td");
-      if (isHeader) {
-        cell.scope = "row";
-      } else {
-        cell.setAttribute("data-label", label);
-      }
-      cell.textContent = text;
-      row.appendChild(cell);
-    }
-
-    // Fills the table, newest prescription first.
-    function renderMedications(requests, medicationsById) {
-      var tbody = document.getElementById("med-body");
-      tbody.innerHTML = "";
-
-      document.getElementById("med-empty").hidden = requests.length > 0;
-      document.getElementById("med-table").hidden = requests.length === 0;
-
-      requests
-        .slice()
-        .sort(function (a, b) {
-          return (Date.parse(b.authoredOn) || 0) - (Date.parse(a.authoredOn) || 0);
-        })
-        .forEach(function (request) {
-          var row = document.createElement("tr");
-          addCell(row, getMedicationName(request, medicationsById), "Medication", true);
-          addCell(row, getInstructions(request), "Instructions", false);
-          addCell(row, capitalize(request.status), "Status", false);
-          addCell(row, formatDate(request.authoredOn), "Prescribed", false);
-          tbody.appendChild(row);
-        });
+      return dateObj.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric"
+      });
     }
   </script>
 </body>
